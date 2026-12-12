@@ -1,143 +1,271 @@
 openapi: 3.0.3
 info:
   title: Kisii University Library API - Members (B2)
-  description: |
-    Module B2 - Members API.
-    Defines the operations for registering, retrieving, updating and
-    deactivating library member records.
-
-    This module follows the paths, operationIds, parameters, schemas
-    and response conventions defined in the canonical
-    library-openapi-spec.yaml.
   version: 1.0.0
+  description: |
+    Module B2 - Members API for the JavaScript backend. Registers and manages library
+    members (students and staff).
 
-servers:
-  - url: http://localhost:3000/v1
-    description: Local development server
+    Conventions: JSON properties and query parameters are snake_case, URL paths are
+    kebab-case, every response uses the shared envelope (`success`, `message`, `data`,
+    plus `meta` for pages), and failures use `success: false` with an optional `errors` list.
 
+    ### Access rules
+    - `POST /members` is public for students. `member_type` defaults to `student`, so a
+      request without a librarian token can only ever create a student.
+    - Registering a `staff` member requires a librarian token (401 without a token,
+      403 for any other role).
+    - `GET /members` and `POST /members/{member_id}/deactivate` are for librarians only.
+    - A member can read and update only their own record (the `member_id` in the token must
+      equal the path `member_id`); a librarian can access any member.
+    - Identity and role come from the verified JWT, never from the request body. Request
+      fields that are not listed here (`id`, `is_active`, any role) are ignored.
+    - If `password` is sent at registration, a login is created for the member in the same
+      request. The password is never returned.
 tags:
   - name: Members
     description: Register and manage library member profiles.
-
+servers:
+  - url: http://localhost:3000/v1
+    description: Local development server
 security:
   - bearerAuth: []
 
 paths:
   /members:
     get:
-      tags:
-        - Members
+      tags: [Members]
+      operationId: listMembers
       summary: List members (librarians only)
+      description: Returns a page of members, newest first. Librarians only, because the list exposes personal contact details.
       parameters:
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - name: q
+          in: query
+          description: Matches full name, email or registration number.
+          schema: { type: string, minLength: 2, maxLength: 100 }
+        - name: member_type
+          in: query
+          schema: { $ref: '#/components/schemas/MemberType' }
+        - name: is_active
+          in: query
+          schema: { type: boolean }
       responses:
         '200':
           description: A page of members
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MemberList'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-      operationId: listMembers
-
+                $ref: '#/components/schemas/MemberListResponse'
+              example:
+                success: true
+                message: Members retrieved successfully
+                data:
+                  - id: 1
+                    reg_no: CS/0001/2022
+                    full_name: Test Student
+                    email: student@example.com
+                    phone: '0700000000'
+                    member_type: student
+                    is_active: true
+                meta:
+                  page: 1
+                  limit: 10
+                  total: 1
+                  total_pages: 1
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
     post:
-      tags:
-        - Members
+      tags: [Members]
+      operationId: registerMember
       summary: Register a member
-      security: []
+      description: |
+        Creates an active member.
+
+        **Public for students.** A request without a token may create only a `student`
+        (`member_type` defaults to `student`), because a new student has no account yet.
+
+        **Staff need a librarian.** `member_type: staff` requires a librarian token.
+      security:
+        - {}
+        - bearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/MemberInput'
+              $ref: '#/components/schemas/RegisterMemberRequest'
+            examples:
+              student_self_registration:
+                summary: A student registers themselves (no token)
+                value:
+                  reg_no: CS/0001/2022
+                  full_name: Test Student
+                  email: student@example.com
+                  phone: '0700000000'
+                  password: ChangeMe123
+              staff_registered_by_librarian:
+                summary: A librarian registers a staff member (librarian token required)
+                value:
+                  reg_no: STAFF/0001/20
+                  full_name: Sample Lecturer
+                  email: lecturer@example.com
+                  phone: '0711000000'
+                  member_type: staff
+                  password: ChangeMe123
       responses:
         '201':
           description: Member registered
+          headers:
+            Location:
+              description: URL of the new member.
+              schema: { type: string, example: /v1/members/1 }
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Member'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                $ref: '#/components/schemas/MemberResponse'
+              example:
+                success: true
+                message: Member registered successfully
+                data:
+                  id: 1
+                  reg_no: CS/0001/2022
+                  full_name: Test Student
+                  email: student@example.com
+                  phone: '0700000000'
+                  member_type: student
+                  is_active: true
+        '401':
+          description: A staff member was requested without a token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                success: false
+                message: Authentication required to register a staff member
+        '403':
+          description: A staff member was requested with a token that is not a librarian's
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                success: false
+                message: Only a librarian can register a staff member
         '409':
-          $ref: '#/components/responses/Conflict'
-      operationId: registerMember
+          description: A member with this reg_no or email already exists
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                success: false
+                message: A member with this reg_no already exists
+        '422': { $ref: '#/components/responses/ValidationFailed' }
 
-  /members/{memberId}:
+  /members/{member_id}:
     parameters:
       - $ref: '#/components/parameters/MemberId'
     get:
-      tags:
-        - Members
+      tags: [Members]
+      operationId: getMember
       summary: Get one member (the member themselves or a librarian)
       responses:
         '200':
           description: The member
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/Member'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-      operationId: getMember
-
+              schema: { $ref: '#/components/schemas/MemberResponse' }
+              example:
+                success: true
+                message: Member retrieved successfully
+                data:
+                  id: 1
+                  reg_no: CS/0001/2022
+                  full_name: Test Student
+                  email: student@example.com
+                  phone: '0700000000'
+                  member_type: student
+                  is_active: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
     patch:
-      tags:
-        - Members
+      tags: [Members]
+      operationId: updateMember
       summary: Update member details
+      description: Partially updates name, email or phone. `reg_no`, `member_type` and `is_active` cannot be changed here.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: '#/components/schemas/MemberPatch'
+            schema: { $ref: '#/components/schemas/UpdateMemberRequest' }
+            example:
+              phone: '0799000111'
       responses:
         '200':
           description: Member updated
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/Member'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-      operationId: updateMember
+              schema: { $ref: '#/components/schemas/MemberResponse' }
+              example:
+                success: true
+                message: Member updated successfully
+                data:
+                  id: 1
+                  reg_no: CS/0001/2022
+                  full_name: Test Student
+                  email: student@example.com
+                  phone: '0799000111'
+                  member_type: student
+                  is_active: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The new email is already used by another member
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                success: false
+                message: This email is already used by another member
+        '422': { $ref: '#/components/responses/ValidationFailed' }
 
-  /members/{memberId}/deactivate:
+  /members/{member_id}/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/MemberId'
     post:
-      tags:
-        - Members
+      tags: [Members]
+      operationId: deactivateMember
       summary: Deactivate a member (librarians only)
-      parameters:
-        - $ref: '#/components/parameters/MemberId'
+      description: Sets `is_active` to false. Deactivating an already inactive member is harmless and returns the member unchanged.
       responses:
         '200':
           description: Member deactivated
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/Member'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-      operationId: deactivateMember
+              schema: { $ref: '#/components/schemas/MemberResponse' }
+              example:
+                success: true
+                message: Member deactivated successfully
+                data:
+                  id: 1
+                  reg_no: CS/0001/2022
+                  full_name: Test Student
+                  email: student@example.com
+                  phone: '0700000000'
+                  member_type: student
+                  is_active: false
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
 
 components:
   securitySchemes:
@@ -145,172 +273,135 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-
+      description: JWT from POST /auth/login. Required everywhere in this module except student self-registration.
   parameters:
-    Page:
-      name: page
-      in: query
-      schema:
-        type: integer
-        minimum: 1
-        default: 1
-
-    Limit:
-      name: limit
-      in: query
-      schema:
-        type: integer
-        minimum: 1
-        maximum: 100
-        default: 20
-
     MemberId:
-      name: memberId
+      name: member_id
       in: path
       required: true
-      schema:
-        type: integer
-
+      schema: { type: integer, minimum: 1 }
+  schemas:
+    MemberType:
+      type: string
+      enum: [student, staff]
+    Member:
+      type: object
+      required: [id, reg_no, full_name, email, member_type, is_active]
+      properties:
+        id: { type: integer, example: 1 }
+        reg_no: { type: string, example: CS/0001/2022 }
+        full_name: { type: string, example: Test Student }
+        email: { type: string, format: email }
+        phone: { type: string, nullable: true, example: '0700000000' }
+        member_type: { $ref: '#/components/schemas/MemberType' }
+        is_active: { type: boolean, example: true }
+    RegisterMemberRequest:
+      type: object
+      required: [reg_no, full_name, email]
+      properties:
+        reg_no: { type: string, maxLength: 30, example: CS/0001/2022 }
+        full_name: { type: string, minLength: 2, maxLength: 150 }
+        email: { type: string, format: email, maxLength: 255 }
+        phone:
+          type: string
+          pattern: '^(\+?254|0)[17][0-9]{8}$'
+          example: '0700000000'
+        member_type:
+          type: string
+          enum: [student, staff]
+          default: student
+          description: Defaults to `student`. `staff` requires a librarian token.
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          writeOnly: true
+          description: Optional. When provided it creates the member's login.
+    UpdateMemberRequest:
+      type: object
+      minProperties: 1
+      properties:
+        full_name: { type: string, minLength: 2, maxLength: 150 }
+        email: { type: string, format: email, maxLength: 255 }
+        phone:
+          type: string
+          pattern: '^(\+?254|0)[17][0-9]{8}$'
+    PaginationMeta:
+      type: object
+      required: [page, limit, total, total_pages]
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 10 }
+        total: { type: integer, example: 134 }
+        total_pages: { type: integer, example: 14 }
+    MemberResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        message: { type: string }
+        data: { $ref: '#/components/schemas/Member' }
+    MemberListResponse:
+      type: object
+      required: [success, message, data, meta]
+      properties:
+        success: { type: boolean, enum: [true] }
+        message: { type: string }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Member' }
+        meta: { $ref: '#/components/schemas/PaginationMeta' }
+    ErrorResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean, enum: [false] }
+        message: { type: string }
+        errors:
+          type: array
+          description: Field-level details, present for validation failures.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string, example: email }
+              message: { type: string, example: is required }
   responses:
-    BadRequest:
-      description: The request is invalid
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-
     Unauthorized:
       description: Missing or invalid token
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            message: Missing or invalid token
     Forbidden:
       description: You are not allowed to do this
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            message: You can only access your own member record
     NotFound:
-      description: The resource does not exist
+      description: The member does not exist
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-
-    Conflict:
-      description: The request conflicts with the current state (for example a duplicate)
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            message: Member 99 was not found
+    ValidationFailed:
+      description: The request failed validation
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-
-  schemas:
-    Error:
-      type: object
-      required:
-        - code
-        - message
-      properties:
-        code:
-          type: string
-          example: NOT_FOUND
-        message:
-          type: string
-          example: Book 99 was not found
-
-    PageMeta:
-      type: object
-      properties:
-        page:
-          type: integer
-          example: 1
-        limit:
-          type: integer
-          example: 20
-        total:
-          type: integer
-          example: 134
-
-    MemberType:
-      type: string
-      enum:
-        - student
-        - staff
-
-    MemberInput:
-      type: object
-      required:
-        - regNo
-        - fullName
-        - email
-      properties:
-        regNo:
-          type: string
-          maxLength: 30
-          example: CS/0001/2022
-        fullName:
-          type: string
-          maxLength: 150
-          example: Test Student
-        email:
-          type: string
-          format: email
-        phone:
-          type: string
-          example: '0700000000'
-        memberType:
-          $ref: '#/components/schemas/MemberType'
-        password:
-          type: string
-          format: password
-          writeOnly: true
-
-    MemberPatch:
-      type: object
-      properties:
-        fullName:
-          type: string
-        email:
-          type: string
-          format: email
-        phone:
-          type: string
-
-    Member:
-      type: object
-      required:
-        - id
-        - regNo
-        - fullName
-        - email
-      properties:
-        id:
-          type: integer
-          example: 1
-        regNo:
-          type: string
-        fullName:
-          type: string
-        email:
-          type: string
-          format: email
-        phone:
-          type: string
-        memberType:
-          $ref: '#/components/schemas/MemberType'
-        isActive:
-          type: boolean
-          example: true
-
-    MemberList:
-      type: object
-      properties:
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/Member'
-        meta:
-          $ref: '#/components/schemas/PageMeta'
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            message: Validation failed
+            errors:
+              - field: reg_no
+                message: is required
+              - field: email
+                message: is required
