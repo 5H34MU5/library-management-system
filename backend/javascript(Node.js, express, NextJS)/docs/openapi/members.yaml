@@ -1,0 +1,316 @@
+openapi: 3.0.3
+info:
+  title: Kisii University Library API - Members (B2)
+  description: |
+    Module B2 - Members API.
+    Defines the operations for registering, retrieving, updating and
+    deactivating library member records.
+
+    This module follows the paths, operationIds, parameters, schemas
+    and response conventions defined in the canonical
+    library-openapi-spec.yaml.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:3000/v1
+    description: Local development server
+
+tags:
+  - name: Members
+    description: Register and manage library member profiles.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /members:
+    get:
+      tags:
+        - Members
+      summary: List members (librarians only)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of members
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberList'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: listMembers
+
+    post:
+      tags:
+        - Members
+      summary: Register a member
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInput'
+      responses:
+        '201':
+          description: Member registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      operationId: registerMember
+
+  /members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/MemberId'
+    get:
+      tags:
+        - Members
+      summary: Get one member (the member themselves or a librarian)
+      responses:
+        '200':
+          description: The member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: getMember
+
+    patch:
+      tags:
+        - Members
+      summary: Update member details
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberPatch'
+      responses:
+        '200':
+          description: Member updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: updateMember
+
+  /members/{memberId}/deactivate:
+    post:
+      tags:
+        - Members
+      summary: Deactivate a member (librarians only)
+      parameters:
+        - $ref: '#/components/parameters/MemberId'
+      responses:
+        '200':
+          description: Member deactivated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: deactivateMember
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: integer
+
+  responses:
+    BadRequest:
+      description: The request is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    Forbidden:
+      description: You are not allowed to do this
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    NotFound:
+      description: The resource does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    Conflict:
+      description: The request conflicts with the current state (for example a duplicate)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: NOT_FOUND
+        message:
+          type: string
+          example: Book 99 was not found
+
+    PageMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 134
+
+    MemberType:
+      type: string
+      enum:
+        - student
+        - staff
+
+    MemberInput:
+      type: object
+      required:
+        - regNo
+        - fullName
+        - email
+      properties:
+        regNo:
+          type: string
+          maxLength: 30
+          example: CS/0001/2022
+        fullName:
+          type: string
+          maxLength: 150
+          example: Test Student
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          example: '0700000000'
+        memberType:
+          $ref: '#/components/schemas/MemberType'
+        password:
+          type: string
+          format: password
+          writeOnly: true
+
+    MemberPatch:
+      type: object
+      properties:
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+
+    Member:
+      type: object
+      required:
+        - id
+        - regNo
+        - fullName
+        - email
+      properties:
+        id:
+          type: integer
+          example: 1
+        regNo:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        memberType:
+          $ref: '#/components/schemas/MemberType'
+        isActive:
+          type: boolean
+          example: true
+
+    MemberList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
