@@ -61,16 +61,19 @@
     expect(await repository.findById(999999999)).toBeNull();
   });
 
-  it('lists with filters, paging and a correct total', async () => {
+  it('lists newest first with paging and a correct total', async () => {
     const all = await repository.findAll({ limit: 100, offset: 0 });
     expect(all.total).toBeGreaterThanOrEqual(2);
-    const page = await repository.findAll({ limit: 1, offset: 0, q: `dbtest.${unique}` });
-    expect(page.total).toBe(2);
+    expect(all.rows[0].id).toBeGreaterThan(all.rows[1].id);
+    const page = await repository.findAll({ limit: 1, offset: 1 });
     expect(page.rows).toHaveLength(1);
-    const staff = await repository.findAll({ limit: 100, offset: 0, memberType: 'staff' });
-    expect(staff.rows.every((row) => row.member_type === 'staff')).toBe(true);
-    const literal = await repository.findAll({ limit: 10, offset: 0, q: '%%' });
-    expect(literal.total).toBe(0);
+    expect(page.total).toBe(all.total);
+  });
+
+  it('stores a missing member_type as null', async () => {
+    const member = await repository.create(input('d', { memberType: null }));
+    createdIds.push(member.id);
+    expect(member.member_type).toBeNull();
   });
 
   it('updates only allowed columns and toggles is_active', async () => {

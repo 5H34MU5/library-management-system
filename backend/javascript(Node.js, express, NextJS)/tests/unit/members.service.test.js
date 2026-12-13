@@ -38,36 +38,30 @@ describe('listMembers', () => {
 describe('registerMember', () => {
   const body = { reg_no: 'CS/0001/2022', full_name: 'Test Student', email: 'student@example.com' };
 
-  it('defaults member_type to student and stores only a password hash', async () => {
+  it('leaves member_type empty when omitted, and stores only a password hash', async () => {
     repository.create.mockResolvedValue(member());
-    await service.registerMember(undefined, { ...body, password: 'Secret123' });
+    await service.registerMember({ ...body, password: 'Secret123' });
     expect(repository.create).toHaveBeenCalledWith(
-      expect.objectContaining({ memberType: 'student', passwordHash: 'hashed:Secret123' }),
+      expect.objectContaining({ memberType: null, passwordHash: 'hashed:Secret123' }),
     );
     expect(JSON.stringify(repository.create.mock.calls[0][0])).not.toContain('"password"');
   });
 
-  it('rejects staff registration without a token (401) and from a non-librarian (403)', async () => {
-    await expect(service.registerMember(undefined, { ...body, member_type: 'staff' })).rejects.toMatchObject({ statusCode: 401 });
-    await expect(service.registerMember(student, { ...body, member_type: 'staff' })).rejects.toMatchObject({ statusCode: 403 });
-    expect(repository.create).not.toHaveBeenCalled();
-  });
-
-  it('lets a librarian register staff', async () => {
+  it('keeps the member_type that was sent', async () => {
     repository.create.mockResolvedValue(member({ member_type: 'staff' }));
-    await service.registerMember(librarian, { ...body, member_type: 'staff' });
+    await service.registerMember({ ...body, member_type: 'staff' });
     expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ memberType: 'staff' }));
   });
 
   it('returns 409 for a duplicate reg_no or email, and when the database unique key fires', async () => {
     repository.findByRegNo.mockResolvedValue(member());
-    await expect(service.registerMember(undefined, body)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(service.registerMember(body)).rejects.toMatchObject({ statusCode: 409 });
     repository.findByRegNo.mockResolvedValue(null);
     repository.findByEmail.mockResolvedValue(member());
-    await expect(service.registerMember(undefined, body)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(service.registerMember(body)).rejects.toMatchObject({ statusCode: 409 });
     repository.findByEmail.mockResolvedValue(null);
     repository.create.mockRejectedValue(Object.assign(new Error('dup'), { code: 'ER_DUP_ENTRY' }));
-    await expect(service.registerMember(undefined, body)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(service.registerMember(body)).rejects.toMatchObject({ statusCode: 409 });
   });
 });
 

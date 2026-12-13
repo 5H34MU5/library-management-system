@@ -13,9 +13,6 @@ const memberIdParams = Joi.object({
 const listMembersQuery = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(100).default(10),
-  q: Joi.string().trim().min(2).max(100),
-  member_type: Joi.string().valid('student', 'staff'),
-  is_active: Joi.boolean(),
 });
 
 const registerMemberBody = Joi.object({

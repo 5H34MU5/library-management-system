@@ -33,14 +33,8 @@ function translateDuplicate(error) {
   return error;
 }
 
-async function listMembers({ page, limit, q, memberType, isActive }) {
-  const { rows, total } = await membersRepository.findAll({
-    limit,
-    offset: (page - 1) * limit,
-    q,
-    memberType,
-    isActive,
-  });
+async function listMembers({ page, limit }) {
+  const { rows, total } = await membersRepository.findAll({ limit, offset: (page - 1) * limit });
   return { members: rows, meta: { page, limit, total, total_pages: Math.ceil(total / limit) } };
 }
 
@@ -49,15 +43,8 @@ async function getMember(actor, memberId) {
   return loadMember(memberId);
 }
 
-async function registerMember(actor, body) {
-  const memberType = body.member_type || 'student';
-
-  // Public callers may only create students. Staff need a librarian's token.
-  if (memberType === 'staff') {
-    if (!actor) throw new ApiError(401, 'Authentication required to register a staff member');
-    if (!isLibrarian(actor)) throw new ApiError(403, 'Only a librarian can register a staff member');
-  }
-
+// Registration is public, as in the main spec. member_type is optional and has no default.
+async function registerMember(body) {
   if (await membersRepository.findByRegNo(body.reg_no)) {
     throw new ApiError(409, 'A member with this reg_no already exists');
   }
@@ -75,7 +62,7 @@ async function registerMember(actor, body) {
       fullName: body.full_name,
       email: body.email,
       phone: body.phone,
-      memberType,
+      memberType: body.member_type ?? null,
       passwordHash,
     });
   } catch (error) {

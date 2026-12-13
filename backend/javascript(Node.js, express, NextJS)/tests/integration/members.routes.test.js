@@ -22,7 +22,6 @@ jest.mock('../../src/middlewares/auth.middleware', () => {
       request.user = readUser(request);
       return request.user ? next() : next(new ApiError(401, 'Missing or invalid token'));
     },
-    optionalAuthenticate: (request, _response, next) => { request.user = readUser(request); next(); },
   };
 });
 jest.mock('../../src/middlewares/role.middleware', () => {
@@ -69,12 +68,11 @@ describe('POST /v1/members', () => {
     expect(JSON.stringify(res.body)).not.toMatch(/password|hashed/);
   });
 
-  it('401 for staff without a token, 403 for a member token, 201 for a librarian', async () => {
-    const staff = { ...newStudent, member_type: 'staff' };
-    expect((await request(app).post('/v1/members').send(staff)).status).toBe(401);
-    expect((await request(app).post('/v1/members').set('x-test-user', student7).send(staff)).status).toBe(403);
+  it('registers whatever member_type is sent, as the main spec allows', async () => {
     repository.create.mockResolvedValue(member({ member_type: 'staff' }));
-    expect((await request(app).post('/v1/members').set('x-test-user', librarian).send(staff)).status).toBe(201);
+    const res = await request(app).post('/v1/members').send({ ...newStudent, member_type: 'staff' });
+    expect(res.status).toBe(201);
+    expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ memberType: 'staff' }));
   });
 
   it('422 with field errors for missing or invalid fields', async () => {
@@ -91,6 +89,7 @@ describe('POST /v1/members', () => {
     expect(res.status).toBe(201);
     expect(Object.keys(repository.create.mock.calls[0][0]).sort())
       .toEqual(['email', 'fullName', 'memberType', 'passwordHash', 'phone', 'regNo']);
+    expect(repository.create.mock.calls[0][0].memberType).toBeNull();
   });
 
   it('409 for a duplicate reg_no', async () => {
@@ -109,11 +108,11 @@ describe('GET /v1/members', () => {
 
   it('returns a page with meta for a librarian', async () => {
     repository.findAll.mockResolvedValue({ rows: [member()], total: 1 });
-    const res = await request(app).get('/v1/members?page=1&limit=20&member_type=student&is_active=true').set('x-test-user', librarian);
+    const res = await request(app).get('/v1/members?page=1&limit=20').set('x-test-user', librarian);
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
     expect(res.body.meta).toEqual({ page: 1, limit: 20, total: 1, total_pages: 1 });
-    expect(repository.findAll).toHaveBeenCalledWith(expect.objectContaining({ limit: 20, offset: 0, memberType: 'student', isActive: true }));
+    expect(repository.findAll).toHaveBeenCalledWith({ limit: 20, offset: 0 });
   });
 
   it('422 for a bad query', async () => {

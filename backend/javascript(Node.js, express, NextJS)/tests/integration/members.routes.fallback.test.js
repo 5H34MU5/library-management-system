@@ -1,5 +1,5 @@
 // While the Auth module (B6) has not written authenticate/authorize, the members router must
-// still load, fail closed on protected routes, and keep student registration working.
+// still load, fail closed on protected routes, and keep public registration working.
 // This file skips itself once the real middlewares exist.
 jest.mock('bcrypt', () => ({ hash: jest.fn(async (password) => `hashed:${password}`) }));
 jest.mock('../../src/repositories/members.repository', () => ({
@@ -30,9 +30,8 @@ const authIsReady = typeof authMiddleware.authenticate === 'function';
     expect((await request(app).post('/v1/members/7/deactivate')).status).toBe(503);
   });
 
-  it('still registers students, and refuses staff because the caller is anonymous', async () => {
+  it('still registers members, because registration is public', async () => {
     repository.create.mockResolvedValue({ id: 1, ...body, phone: null, member_type: 'student', is_active: true });
     expect((await request(app).post('/v1/members').send(body)).status).toBe(201);
-    expect((await request(app).post('/v1/members').send({ ...body, member_type: 'staff' })).status).toBe(401);
   });
 });

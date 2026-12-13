@@ -25,32 +25,12 @@ function toMember(row) {
   };
 }
 
-const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
-
-async function findAll({ limit, offset, q, memberType, isActive }) {
-  const conditions = [];
-  const params = [];
-
-  if (q) {
-    const like = `%${escapeLike(q)}%`;
-    conditions.push('(full_name LIKE ? OR email LIKE ? OR reg_no LIKE ?)');
-    params.push(like, like, like);
-  }
-  if (memberType) {
-    conditions.push('member_type = ?');
-    params.push(memberType);
-  }
-  if (isActive !== undefined) {
-    conditions.push('is_active = ?');
-    params.push(isActive ? 1 : 0);
-  }
-
-  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+async function findAll({ limit, offset }) {
   const [rows] = await pool.query(
-    `SELECT ${MEMBER_COLUMNS} FROM members ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
-    [...params, limit, offset],
+    `SELECT ${MEMBER_COLUMNS} FROM members ORDER BY id DESC LIMIT ? OFFSET ?`,
+    [limit, offset],
   );
-  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM members ${where}`, params);
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM members');
 
   return { rows: rows.map(toMember), total: Number(total) };
 }

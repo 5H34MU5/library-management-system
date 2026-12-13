@@ -24,13 +24,7 @@ const memberIdOf = (request) => validateInput(memberIdParams, request.params).me
 
 const list = asyncHandler(async (request, response) => {
   const query = validateInput(listMembersQuery, request.query);
-  const { members, meta } = await membersService.listMembers({
-    page: query.page,
-    limit: query.limit,
-    q: query.q,
-    memberType: query.member_type,
-    isActive: query.is_active,
-  });
+  const { members, meta } = await membersService.listMembers({ page: query.page, limit: query.limit });
   response.status(200).json(ApiResponse.paginated(members, meta, 'Members retrieved successfully'));
 });
 
@@ -40,7 +34,7 @@ const getOne = asyncHandler(async (request, response) => {
 });
 
 const register = asyncHandler(async (request, response) => {
-  const member = await membersService.registerMember(request.user, request.body);
+  const member = await membersService.registerMember(request.body);
   response.location(`/v1/members/${member.id}`);
   response.status(201).json(ApiResponse.success(member, 'Member registered successfully'));
 });
