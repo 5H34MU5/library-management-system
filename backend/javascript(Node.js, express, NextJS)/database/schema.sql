@@ -180,7 +180,7 @@ CREATE TABLE reservations (
     member_id INT UNSIGNED NOT NULL,
     reserved_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     expires_at DATETIME(3),
-    status ENUM('waiting', 'fulfilled', 'cancelled', 'expired')
+    status ENUM('waiting', 'ready', 'fulfilled', 'cancelled', 'expired')
         NOT NULL DEFAULT 'waiting',
 
     CONSTRAINT fk_reservations_book
