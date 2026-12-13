@@ -257,5 +257,50 @@ CREATE TABLE notifications (
 
 
 -- =========================================================
+-- 11. MPESA PAYMENTS
+-- One row per STK Push attempt for a fine (External Integrations).
+-- checkout_request_id is filled after Daraja accepts the request.
+-- =========================================================
+
+CREATE TABLE mpesa_payments (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    fine_id INT UNSIGNED NOT NULL,
+    member_id INT UNSIGNED NOT NULL,
+    phone VARCHAR(12) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    checkout_request_id VARCHAR(64),
+    merchant_request_id VARCHAR(64),
+    status ENUM('pending', 'paid', 'failed', 'cancelled', 'timeout')
+        NOT NULL DEFAULT 'pending',
+    mpesa_receipt VARCHAR(100),
+    result_code INT,
+    result_desc VARCHAR(255),
+    idempotency_key VARCHAR(64),
+    initiated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    completed_at DATETIME(3),
+
+    CONSTRAINT chk_mpesa_payments_amount
+        CHECK (amount > 0),
+
+    CONSTRAINT fk_mpesa_payments_fine
+        FOREIGN KEY (fine_id)
+        REFERENCES fines(id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_mpesa_payments_member
+        FOREIGN KEY (member_id)
+        REFERENCES members(id)
+        ON DELETE RESTRICT,
+
+    UNIQUE KEY uq_mpesa_payments_checkout (checkout_request_id),
+    UNIQUE KEY uq_mpesa_payments_idempotency (idempotency_key),
+    KEY idx_mpesa_payments_fine_status (fine_id, status),
+    KEY idx_mpesa_payments_member_history (member_id, initiated_at)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+-- =========================================================
 -- END OF SCHEMA
 -- =========================================================
