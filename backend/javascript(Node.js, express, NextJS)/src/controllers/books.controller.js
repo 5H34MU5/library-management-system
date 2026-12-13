@@ -1,51 +1,26 @@
+const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/books.service');
-const { validateInput, validatePatch } = require('../validation/books.validation');
-const { badRequest, notFound } = require('../errors');
 
-// The spec documents 400 only on PUT/PATCH, so a malformed id is a 404 elsewhere.
-function parseId(raw, invalid) {
-  if (!/^\d+$/.test(raw)) {
-    throw invalid === 400 ? badRequest('bookId must be an integer') : notFound(`Book ${raw} was not found`);
-  }
-  return Number(raw);
-}
+// Builds the Section 7 response shape directly, because the shared ApiResponse
+// class currently returns a different format. Switch to it if Kevin updates it.
+const ok = (res, status, message, data, meta) =>
+  res.status(status).json({ success: true, message, data, ...(meta && { meta }) });
 
-const wrap = (fn) => (req, res, next) => {
-  try { fn(req, res); } catch (e) { next(e); }
+module.exports = {
+  listBooks: asyncHandler(async (req, res) => {
+    const { rows, meta } = await service.list(res.locals.query);
+    ok(res, 200, 'Books retrieved successfully', rows, meta);
+  }),
+  createBook: asyncHandler(async (req, res) =>
+    ok(res, 201, 'Book created successfully', await service.create(req.body))),
+  getBook: asyncHandler(async (req, res) =>
+    ok(res, 200, 'Book retrieved successfully', await service.get(Number(req.params.bookId)))),
+  replaceBook: asyncHandler(async (req, res) =>
+    ok(res, 200, 'Book updated successfully', await service.replace(Number(req.params.bookId), req.body))),
+  updateBook: asyncHandler(async (req, res) =>
+    ok(res, 200, 'Book updated successfully', await service.update(Number(req.params.bookId), req.body))),
+  deleteBook: asyncHandler(async (req, res) => {
+    await service.remove(Number(req.params.bookId));
+    res.status(204).send();
+  }),
 };
-
-exports.listBooks = wrap((req, res) => {
-  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
-  const cat = parseInt(req.query.categoryId, 10);
-  res.status(200).json(service.list({
-    q: typeof req.query.q === 'string' ? req.query.q : undefined,
-    categoryId: Number.isNaN(cat) ? undefined : cat,
-    sort: typeof req.query.sort === 'string' ? req.query.sort : undefined,
-    page,
-    limit,
-  }));
-});
-
-exports.createBook = wrap((req, res) => {
-  res.status(201).json(service.create(validateInput(req.body)));
-});
-
-exports.getBook = wrap((req, res) => {
-  res.status(200).json(service.get(parseId(req.params.bookId, 404)));
-});
-
-exports.replaceBook = wrap((req, res) => {
-  const id = parseId(req.params.bookId, 400);
-  res.status(200).json(service.replace(id, validateInput(req.body)));
-});
-
-exports.updateBook = wrap((req, res) => {
-  const id = parseId(req.params.bookId, 400);
-  res.status(200).json(service.update(id, validatePatch(req.body)));
-});
-
-exports.deleteBook = wrap((req, res) => {
-  service.remove(parseId(req.params.bookId, 404));
-  res.status(204).send();
-});

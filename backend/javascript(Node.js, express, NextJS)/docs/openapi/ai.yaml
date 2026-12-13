@@ -1,0 +1,715 @@
+openapi: 3.0.3
+
+info:
+  title: Kisii University Library API - AI Module
+  description: >
+    OpenAPI specification for AI-powered library services,
+    including personalized book recommendations, intelligent
+    search, demand forecasting, automatic book categorization,
+    and a library chatbot.
+  version: 1.0.0
+
+servers:
+  - url: /v1
+    description: Library API version 1
+
+tags:
+  - name: AI
+    description: AI-assisted library services
+
+security:
+  - BearerAuth: []
+
+paths:
+
+  # ==========================================
+  # 1. BOOK RECOMMENDATIONS
+  # ==========================================
+
+  /ai/recommendations/{member_id}:
+    get:
+      tags:
+        - AI
+      summary: Recommend books to a library member
+      description: >
+        Generates personalized book recommendations using
+        the member's borrowing history, interests, and available
+        book information. Members may access their own
+        recommendations. Authorized library staff may access
+        recommendations for other members.
+      operationId: getBookRecommendations
+
+      parameters:
+        - name: member_id
+          in: path
+          required: true
+          description: Unique identifier of the library member.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of recommendations.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 10
+
+      responses:
+        '200':
+          description: Recommendations generated successfully.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          member_id:
+                            type: integer
+                            example: 12
+                          recommendations:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/BookRecommendation'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==========================================
+  # 2. INTELLIGENT BOOK SEARCH
+  # ==========================================
+
+  /ai/search:
+    get:
+      tags:
+        - AI
+      summary: Search books using natural language
+      description: >
+        Searches the library catalog using natural-language
+        queries. The service interprets the user's intent and
+        retrieves relevant books using available catalog
+        information. Results may include relevance scores.
+      operationId: searchBooksWithAI
+
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Natural-language book search query.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 500
+          example: Books about artificial intelligence and machine learning
+
+        - name: category_id
+          in: query
+          required: false
+          description: Restrict results to a particular category.
+          schema:
+            type: integer
+            minimum: 1
+
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+
+      responses:
+        '200':
+          description: Search completed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - message
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Books retrieved successfully
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BookSearchResult'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Requested category was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==========================================
+  # 3. BOOK DEMAND FORECASTING
+  # ==========================================
+
+  /ai/forecast/demand:
+    get:
+      tags:
+        - AI
+      summary: Forecast future book demand
+      description: >
+        Analyzes historical borrowing activity to estimate
+        future book demand. Forecasts can be generated for
+        the entire library or a specific category.
+        Forecast values are estimates and should support,
+        not replace, library management decisions.
+      operationId: forecastBookDemand
+
+      parameters:
+        - name: category_id
+          in: query
+          required: false
+          description: Category to forecast. Omit for a library-wide forecast.
+          schema:
+            type: integer
+            minimum: 1
+
+        - name: forecast_days
+          in: query
+          required: false
+          description: Number of future days to forecast.
+          schema:
+            type: integer
+            minimum: 7
+            maximum: 90
+            default: 30
+
+      responses:
+        '200':
+          description: Demand forecast generated successfully.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/DemandForecast'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Requested category was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==========================================
+  # 4. AUTOMATIC BOOK CATEGORIZATION
+  # ==========================================
+
+  /ai/categorize:
+    post:
+      tags:
+        - AI
+      summary: Suggest categories for a book
+      description: >
+        Analyzes supplied book information and suggests
+        suitable existing library categories. Suggestions
+        are advisory only. The AI service must not create
+        categories or modify a book's assigned category.
+        An authorized administrator must explicitly approve
+        any suggested category through the appropriate
+        book-management workflow.
+      operationId: suggestBookCategories
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategorizeRequest'
+
+      responses:
+        '200':
+          description: Category suggestions generated successfully.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/CategorizeResponse'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No library categories are available.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/AIServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==========================================
+  # 5. LIBRARY CHATBOT
+  # ==========================================
+
+  /ai/chat:
+    post:
+      tags:
+        - AI
+      summary: Interact with the library chatbot
+      description: >
+        Allows authenticated users to ask questions about
+        library services, borrowing procedures, reservations,
+        fines, and book discovery. The chatbot may use
+        available library information to provide relevant
+        responses. It must not perform restricted operations
+        or disclose another member's private information.
+      operationId: chatWithLibraryAssistant
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+
+      responses:
+        '200':
+          description: Chat response generated successfully.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ChatResponse'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/AIServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+
+# ==========================================
+# REUSABLE COMPONENTS
+# ==========================================
+
+components:
+
+  # ------------------------------------------
+  # AUTHENTICATION
+  # ------------------------------------------
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  # ------------------------------------------
+  # COMMON RESPONSE SCHEMAS
+  # ------------------------------------------
+
+  schemas:
+
+    SuccessResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Request completed successfully
+        data:
+          type: object
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - message
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Validation failed
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationErrorDetail'
+
+    ValidationErrorDetail:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+          example: query
+        message:
+          type: string
+          example: Query is required
+
+    PaginationMeta:
+      type: object
+      required:
+        - page
+        - limit
+        - total
+        - total_pages
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 10
+        total:
+          type: integer
+          example: 45
+        total_pages:
+          type: integer
+          example: 5
+
+  # ------------------------------------------
+  # AI FEATURE SCHEMAS
+  # ------------------------------------------
+
+    BookRecommendation:
+      type: object
+      required:
+        - book_id
+        - title
+        - recommendation_score
+        - reason
+      properties:
+        book_id:
+          type: integer
+          example: 24
+        title:
+          type: string
+          example: Introduction to Machine Learning
+        isbn:
+          type: string
+          example: "9780134076423"
+        authors:
+          type: string
+          nullable: true
+          example: John Doe
+        category:
+          type: string
+          example: Computer Science
+        recommendation_score:
+          type: number
+          format: float
+          minimum: 0
+          example: 8
+        reason:
+          type: string
+          example: Recommended based on your previous borrowing history.
+        available_copies:
+          type: integer
+          minimum: 0
+          example: 3
+
+    BookSearchResult:
+      type: object
+      required:
+        - book_id
+        - title
+      properties:
+        book_id:
+          type: integer
+          example: 24
+        title:
+          type: string
+          example: "Artificial Intelligence: A Modern Approach"
+        isbn:
+          type: string
+          example: "9780136042594"
+        authors:
+          type: string
+          nullable: true
+        category:
+          type: string
+          example: Computer Science
+        available_copies:
+          type: integer
+          minimum: 0
+          example: 2
+
+    DemandForecast:
+      type: object
+      required:
+        - forecast_days
+        - forecasted_borrowings
+        - average_daily_borrowings
+        - trend
+        - historical_data
+      properties:
+        category_id:
+          type: integer
+          nullable: true
+          example: 3
+        forecast_days:
+          type: integer
+          example: 30
+        forecasted_borrowings:
+          type: number
+          format: float
+          minimum: 0
+          example: 35
+        average_daily_borrowings:
+          type: number
+          format: float
+          minimum: 0
+          example: 1.17
+        trend:
+          type: string
+          enum:
+            - increasing
+            - decreasing
+            - stable
+            - insufficient_data
+        historical_data:
+          type: array
+          items:
+            type: object
+            required:
+              - borrowing_date
+              - total_borrowings
+            properties:
+              borrowing_date:
+                type: string
+                format: date
+                example: "2026-12-12"
+              total_borrowings:
+                type: integer
+                minimum: 0
+                example: 4
+
+    CategorizeRequest:
+      type: object
+      required:
+        - title
+        - description
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Introduction to Artificial Intelligence
+        description:
+          type: string
+          minLength: 10
+          maxLength: 5000
+          example: A textbook covering machine learning, neural networks and intelligent systems.
+        isbn:
+          type: string
+          maxLength: 20
+          example: "9780136042594"
+        author:
+          type: string
+          maxLength: 255
+          example: Stuart Russell
+      additionalProperties: false
+
+    CategorizeResponse:
+      type: object
+      required:
+        - category_id
+        - category_name
+        - confidence
+        - reason
+      properties:
+        category_id:
+          type: integer
+          example: 3
+        category_name:
+          type: string
+          example: Computer Science
+        confidence:
+          type: number
+          format: float
+          nullable: true
+          minimum: 0
+          maximum: 1
+          example: 0.96
+        reason:
+          type: string
+          example: The book focuses on artificial intelligence and machine learning.
+
+    ChatRequest:
+      type: object
+      required:
+        - message
+      properties:
+        conversation_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: >
+            Optional identifier for continuing an existing
+            conversation. Omit when starting a new conversation.
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          example: How can I reserve a book that is currently borrowed?
+      additionalProperties: false
+
+    ChatResponse:
+      type: object
+      required:
+        - conversation_id
+        - message
+      properties:
+        conversation_id:
+          type: string
+          format: uuid
+          nullable: true
+          example: 550e8400-e29b-41d4-a716-446655440000
+        message:
+          type: string
+          example: >
+            You can reserve a book through the library reservation
+            service when the book is currently unavailable.
+
+  # ------------------------------------------
+  # REUSABLE ERROR RESPONSES
+  # ------------------------------------------
+
+  responses:
+
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    Unauthorized:
+      description: Missing or invalid authentication token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    Forbidden:
+      description: User does not have permission to perform this operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    NotFound:
+      description: Requested resource was not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    ValidationError:
+      description: Request validation failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    TooManyRequests:
+      description: Too many requests. Retry after a short interval.
+      headers:
+        Retry-After:
+          description: Number of seconds before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    AIServiceUnavailable:
+      description: AI provider or forecasting service is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    InternalServerError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

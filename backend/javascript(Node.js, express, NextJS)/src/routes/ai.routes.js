@@ -1,0 +1,70 @@
+
+const express = require('express');
+
+const aiController = require('../controllers/ai.controller');
+const aiSchema = require('../schemas/ai.schema');
+const validate = require('../middlewares/validate.middleware');
+const ApiError = require('../utils/ApiError');
+
+const router = express.Router();
+
+// Validates query parameters and route parameters.
+// The shared validation middleware currently handles request bodies only.
+function validateRequest(schema, property) {
+  return (request, _response, next) => {
+    const { error, value } = schema.validate(request[property], {
+      abortEarly: false,
+      stripUnknown: true,
+    });
+
+    if (error) {
+      const errors = error.details.map((detail) => ({
+        field: detail.path.join('.') || property,
+        message: detail.message.replace(/^"[^"]+" /, ''),
+      }));
+
+      return next(new ApiError(422, 'Validation failed', errors));
+    }
+
+    request[property] = value;
+    return next();
+  };
+}
+
+// 1. GET /ai/recommendations/:member_id
+router.get(
+  '/recommendations/:member_id',
+  validateRequest(aiSchema.recommendationsParams, 'params'),
+  validateRequest(aiSchema.recommendationsQuery, 'query'),
+  aiController.getRecommendations
+);
+
+// 2. GET /ai/search
+router.get(
+  '/search',
+  validateRequest(aiSchema.searchQuery, 'query'),
+  aiController.searchBooks
+);
+ 
+// 3. GET /ai/forecast/demand
+router.get(
+  '/forecast/demand',
+  validateRequest(aiSchema.forecastQuery, 'query'),
+  aiController.forecastDemand
+);
+
+// 4. POST /ai/categorize
+router.post(
+  '/categorize',
+  validate(aiSchema.categorizeRequest),
+  aiController.categorizeBook
+);
+
+// 5. POST /ai/chat
+router.post(
+  '/chat',
+  validate(aiSchema.chatRequest),
+  aiController.chatWithLibrary
+);
+
+module.exports = router;

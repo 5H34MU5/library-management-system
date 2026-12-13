@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Kisii University Library API - Reservations Module
   description: Endpoints for creating, viewing and cancelling book reservations, and tracking reservation status and queue position.
-  version: 1.0.0
+  version: 1.1.0
 servers:
   - url: http://localhost:3000/v1
     description: Local development server.
@@ -24,12 +24,7 @@ paths:
           in: query
           description: Show only reservations with this status
           schema:
-            type: string
-            enum:
-              - waiting
-              - ready
-              - fulfilled
-              - cancelled
+            $ref: '#/components/schemas/ReservationStatus'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -38,17 +33,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReservationList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                $ref: '#/components/schemas/ReservationListResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
     post:
       tags:
         - Reservations
       operationId: createReservation
       summary: Reserve a book
-      description: Reserves a book that has no copies available right now. The member is taken from the login token, so it is not sent in the request. The new reservation joins the end of the waiting queue for that book.
+      description: Reserves a book that has no copy available right now. The member is taken from the login token, so it is never sent in the request. A member_id in the body is ignored. The new reservation joins the end of the waiting queue for that book.
       requestBody:
         required: true
         content:
@@ -56,27 +51,31 @@ paths:
             schema:
               $ref: '#/components/schemas/ReservationInput'
             example:
-              bookId: 12
+              book_id: 12
       responses:
         '201':
           description: Reservation created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Reservation'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                $ref: '#/components/schemas/ReservationResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The book is available to borrow now, or the member already has an active reservation for it
+          description: The member already has a waiting reservation for this book
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-  /reservations/{reservationId}:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation failed (book_id missing or invalid), or the book is available to borrow now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /reservations/{reservation_id}:
     parameters:
       - $ref: '#/components/parameters/ReservationId'
     get:
@@ -91,19 +90,21 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Reservation'
+                $ref: '#/components/schemas/ReservationResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
     delete:
       tags:
         - Reservations
       operationId: cancelReservation
       summary: Cancel a reservation
-      description: Cancels a reservation that is still waiting or ready. A member can only cancel their own reservation. A librarian can cancel any. Everyone behind it in the queue moves up one place.
+      description: Cancels a reservation that is still waiting. A member can only cancel their own reservation. A librarian can cancel any.
       responses:
         '204':
           description: Reservation cancelled
@@ -114,11 +115,13 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The reservation is already fulfilled or cancelled
+          description: The reservation is not waiting any more (fulfilled, cancelled or expired)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
 components:
   securitySchemes:
     bearerAuth:
@@ -140,9 +143,9 @@ components:
         type: integer
         minimum: 1
         maximum: 100
-        default: 20
+        default: 10
     ReservationId:
-      name: reservationId
+      name: reservation_id
       in: path
       required: true
       description: The ID of the reservation
@@ -151,67 +154,44 @@ components:
         minimum: 1
         example: 42
   responses:
-    BadRequest:
-      description: The request is invalid
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
     Unauthorized:
       description: Missing or invalid token
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/ErrorResponse'
     Forbidden:
-      description: You are not allowed to do this
+      description: You are not allowed to access this reservation
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/ErrorResponse'
     NotFound:
       description: The resource does not exist
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-    Conflict:
-      description: The request conflicts with the current state (for example a duplicate)
+            $ref: '#/components/schemas/ErrorResponse'
+    ValidationFailed:
+      description: A path or query value is invalid
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/ErrorResponse'
   schemas:
-    Error:
-      type: object
-      required:
-        - code
-        - message
-      properties:
-        code:
-          type: string
-          example: NOT_FOUND
-        message:
-          type: string
-          example: Reservation 99 was not found
-    PageMeta:
-      type: object
-      properties:
-        page:
-          type: integer
-          example: 1
-        limit:
-          type: integer
-          example: 20
-        total:
-          type: integer
-          example: 134
+    ReservationStatus:
+      type: string
+      enum:
+        - waiting
+        - fulfilled
+        - cancelled
+        - expired
     ReservationInput:
       type: object
       required:
-        - bookId
+        - book_id
       properties:
-        bookId:
+        book_id:
           type: integer
           minimum: 1
           description: The book the member wants to reserve
@@ -220,48 +200,109 @@ components:
       type: object
       required:
         - id
-        - bookId
-        - memberId
+        - book_id
+        - member_id
         - status
       properties:
         id:
           type: integer
           example: 42
-        bookId:
+        book_id:
           type: integer
           example: 12
-        memberId:
+        member_id:
           type: integer
           example: 7
-        reservedAt:
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        reserved_at:
           type: string
           format: date-time
-          example: '2026-12-04T09:30:00Z'
-        expiresAt:
+          example: '2026-12-04T09:30:00.000Z'
+        expires_at:
           type: string
           format: date-time
           nullable: true
-          example: '2026-12-11T09:30:00Z'
-        queuePosition:
+          example: null
+        queue_position:
           type: integer
           minimum: 1
           nullable: true
-          description: Place in the waiting line for this book (1 = next in line)
+          description: Place in the waiting line for this book (1 = next in line). Only set while the status is waiting.
           example: 3
-        status:
-          type: string
-          enum:
-            - waiting
-            - ready
-            - fulfilled
-            - cancelled
-          example: waiting
-    ReservationList:
+    PageMeta:
       type: object
       properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 10
+        total:
+          type: integer
+          example: 45
+        total_pages:
+          type: integer
+          example: 5
+    ReservationResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Reservation retrieved successfully
+        data:
+          $ref: '#/components/schemas/Reservation'
+    ReservationListResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Reservations retrieved successfully
         data:
           type: array
           items:
             $ref: '#/components/schemas/Reservation'
         meta:
           $ref: '#/components/schemas/PageMeta'
+    FieldError:
+      type: object
+      properties:
+        field:
+          type: string
+          example: book_id
+        message:
+          type: string
+          example: book_id is required
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - message
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Validation failed
+        errors:
+          type: array
+          description: Field-level details, present for validation failures
+          items:
+            $ref: '#/components/schemas/FieldError'
